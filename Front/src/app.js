@@ -42,9 +42,10 @@ const session = loadSession();
 // Os dados da comunidade vêm da API; no navegador ficam só o token e o perfil da sessão.
 const state = {
   posts: [], totalPosts: 0, articles: [], members: [], stats: null, notifications: [],
-  searchIds: new Set(), searchHits: [], searchRank: new Map(), profilePosts: new Map(),
+  categoryCounts: new Map(), searchIds: new Set(), searchHits: [], searchRank: new Map(), profilePosts: new Map(),
   user: session?.user || null, loading: true, loadingFeed: false, loadingMore: false, loadError: '',
-  page: 'feed', category: categories[0][0], status: 'all', query: '', sort: 'recent', unread: false
+  page: 'feed', category: categories[0][0], status: 'all', query: '', sort: 'recent', unread: false,
+  editingReplyId: null, confirmDeletePostId: null, confirmDeleteReplyId: null
 };
 let searchTimer; let searchSeq = 0; let feedSeq = 0; const viewed = new Set();
 const pages = new Set(['feed', 'mine', 'saved', 'members', 'articles', 'profile', 'register']);
@@ -109,11 +110,14 @@ async function loadFeed({ append = false, silent = false } = {}) {
     }
   }
 }
+function setCategoryCounts(cats = []) {
+  state.categoryCounts = new Map(cats.map(cat => [cat.name, cat.postCount ?? 0]));
+}
 async function refreshPosts() {
-  const [, articles, members, stats] = await Promise.all([
-    loadFeed({ silent: true }), api.articles(), api.members(), api.stats()
+  const [, articles, members, stats, cats] = await Promise.all([
+    loadFeed({ silent: true }), api.articles(), api.members(), api.stats(), api.categories().catch(() => [])
   ]);
-  state.articles = articles; state.members = members; state.stats = stats;
+  state.articles = articles; state.members = members; state.stats = stats; setCategoryCounts(cats);
 }
 async function refreshNotifications() {
   if (!hasSession()) { state.notifications = []; state.unread = false; return; }
@@ -165,7 +169,11 @@ function render() {
     <div class="workspace-label">COMUNIDADE DE HARDWARE</div>
     <nav>${navItem('feed', 'Feed da comunidade', 'grid')}${navItem('mine', 'Minhas publicações', 'chat')}${navItem('saved', 'Itens salvos', 'bookmark')}${navItem('members', 'Membros', 'users')}${navItem('articles', 'Base de conhecimento', 'book')}</nav>
     <div class="sidebar-label">EXPLORE POR CATEGORIA</div>
-    <nav class="category-nav">${categories.slice(1).map(([label, glyph]) => `<button class="nav-item ${state.category === label ? 'selected' : ''}" data-category="${label}">${icon(glyph)}<span>${label}</span><span class="category-dot"></span></button>`).join('')}</nav>
+    <nav class="category-nav">${categories.slice(1).map(([label, glyph]) => {
+      const count = state.categoryCounts.get(label);
+      const badge = count !== undefined ? `<span class="category-count">${count.toLocaleString('pt-BR')}</span>` : '<span class="category-dot"></span>';
+      return `<button class="nav-item ${state.category === label ? 'selected' : ''}" data-category="${label}">${icon(glyph)}<span>${label}</span>${badge}</button>`;
+    }).join('')}</nav>
     <div class="sidebar-invite"><span class="invite-icon">${icon('bolt')}</span><strong>Conhecimento que conecta.</strong><p>Uma boa resposta pode transformar o dia de alguém.</p><button data-action="new">Compartilhe o que sabe ${icon('arrow')}</button></div>
     <div class="sidebar-bottom"><span class="online-dot"></span> Feito para quem resolve.</div>
   </aside>
@@ -183,7 +191,7 @@ window.addEventListener('hashchange', () => {
 function pageTitle() { return ({ feed: 'Feed da comunidade', mine: 'Minhas publicações', saved: 'Itens salvos', members: 'Nossa comunidade', articles: 'Base de conhecimento', profile: 'Meu perfil' })[state.page] || 'Feed da comunidade'; }
 function pageDescription() { return ({ mine: 'Suas dúvidas, descobertas e soluções em um só lugar.', saved: 'Aquele conhecimento que vale guardar para depois.', members: 'Pessoas que fazem o conhecimento circular.', articles: 'Guias práticos para entender, cuidar e evoluir seu setup.', profile: 'Cada contribuição faz a comunidade ir mais longe.' })[state.page]; }
 function hero() { return `<section class="hero"><div class="hero-copy"><span class="hero-tag"><span></span> SEU PRÓXIMO INSIGHT ESTÁ AQUI</span><h2>Todo problema tem uma solução.<br>Vamos encontrar a sua?</h2><p>Da primeira montagem ao diagnóstico mais complexo,<br>tem uma comunidade inteira com você.</p><button data-action="new">Faça sua pergunta ${icon('arrow')}</button></div><div class="circuit-art" aria-hidden="true"><span class="circuit-line line-one"></span><span class="circuit-line line-two"></span><span class="circuit-line line-three"></span><div class="chip-outline"><div class="chip">${icon('cpu')}<span>CONNECT. SOLVE. EVOLVE.</span></div></div><span class="art-node node-one">${icon('bolt')}</span><span class="art-node node-two">${icon('chat')}</span><span class="art-node node-three">${icon('check')}</span></div></section>`; }
-function postCard(p) { return `<article class="post-card"><div class="post-author">${avatar(p.author, p.color)}<div><button class="author-name" data-author="${escape(p.author)}">${escape(p.author)}</button><div class="author-meta">${escape(p.role)} <span>·</span> ${escape(p.time)}</div></div><span class="status ${p.status === 'resolved' ? 'resolved' : ''}">${p.status === 'resolved' ? icon('check') + ' Resolvido' : '<span class="status-dot"></span> Em aberto'}</span></div><button class="post-title" data-post="${p.id}"><h2>${escape(p.title)}</h2></button><p class="post-excerpt">${escape(p.description.replace(/\*\*/g, ''))}</p>${p.image ? `<button class="post-image-button" data-post="${p.id}"><img class="post-image" src="${safeImage(p.image)}" alt="Componente de hardware anexado por ${escape(p.author)}" loading="lazy"></button>` : ''}<div class="post-tags"><button class="tag category-tag" data-category="${escape(p.category)}">${icon(categories.find(c => c[0] === p.category)?.[1])}${escape(p.category)}</button>${p.tags.map(t => `<span class="tag">${escape(t)}</span>`).join('')}</div><div class="post-footer"><div class="engagement"><div class="vote-group"><button class="${p.myVote === 1 ? 'voted' : ''}" data-vote="${p.id}" data-direction="1" aria-label="Votar positivamente" aria-pressed="${p.myVote === 1}">${icon('up')}</button><strong>${p.votes}</strong><button class="${p.myVote === -1 ? 'voted' : ''}" data-vote="${p.id}" data-direction="-1" aria-label="Votar negativamente" aria-pressed="${p.myVote === -1}">${icon('down')}</button></div><button class="reply-link" data-post="${p.id}">${icon('chat')} ${p.replies.length} <span>${p.replies.length === 1 ? 'resposta' : 'respostas'}</span></button><span class="views">${icon('eye')} ${p.views}</span></div><button class="save-button ${p.saved ? 'saved' : ''}" data-save="${p.id}" aria-label="${p.saved ? 'Remover dos salvos' : 'Salvar publicação'}" aria-pressed="${!!p.saved}">${icon('bookmark')}</button></div></article>`; }
+function postCard(p) { return `<article class="post-card"><div class="post-author">${avatar(p.author, p.color)}<div><button class="author-name" data-author="${escape(p.author)}">${escape(p.author)}</button><div class="author-meta">${escape(p.role)} <span>·</span> ${escape(p.time)}${p.edited ? ' <span class="edited-tag">(editado)</span>' : ''}</div></div><span class="status ${p.status === 'resolved' ? 'resolved' : ''}">${p.status === 'resolved' ? icon('check') + ' Resolvido' : '<span class="status-dot"></span> Em aberto'}</span></div><button class="post-title" data-post="${p.id}"><h2>${escape(p.title)}</h2></button><p class="post-excerpt">${escape(p.description.replace(/\*\*/g, ''))}</p>${p.image ? `<button class="post-image-button" data-post="${p.id}"><img class="post-image" src="${safeImage(p.image)}" alt="Componente de hardware anexado por ${escape(p.author)}" loading="lazy"></button>` : ''}<div class="post-tags"><button class="tag category-tag" data-category="${escape(p.category)}">${icon(categories.find(c => c[0] === p.category)?.[1])}${escape(p.category)}</button>${p.tags.map(t => `<span class="tag">${escape(t)}</span>`).join('')}</div><div class="post-footer"><div class="engagement"><div class="vote-group"><button class="${p.myVote === 1 ? 'voted' : ''}" data-vote="${p.id}" data-direction="1" aria-label="Votar positivamente" aria-pressed="${p.myVote === 1}">${icon('up')}</button><strong>${p.votes}</strong><button class="${p.myVote === -1 ? 'voted' : ''}" data-vote="${p.id}" data-direction="-1" aria-label="Votar negativamente" aria-pressed="${p.myVote === -1}">${icon('down')}</button></div><button class="reply-link" data-post="${p.id}">${icon('chat')} ${p.replies.length} <span>${p.replies.length === 1 ? 'resposta' : 'respostas'}</span></button><span class="views">${icon('eye')} ${p.views}</span></div><button class="save-button ${p.saved ? 'saved' : ''}" data-save="${p.id}" aria-label="${p.saved ? 'Remover dos salvos' : 'Salvar publicação'}" aria-pressed="${!!p.saved}">${icon('bookmark')}</button></div></article>`; }
 function safeImage(image) { return /^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(image) ? image : ''; }
 function mainContent() {
   if (state.loading) return `<div class="empty-state" role="status">${icon('cpu')}<h2>Conectando ao circuito...</h2><p>Buscando as conversas da comunidade.</p></div>`;
@@ -192,6 +200,16 @@ function mainContent() {
   if (state.page === 'articles') return `<div class="article-list">${state.articles.map((a, i) => `<button class="knowledge-card" data-article="${i}"><span class="knowledge-icon">${icon(a.icon)}</span><span class="eyebrow">${escape(a.label)}</span><h2>${escape(a.title)}</h2><p>${escape(a.body)}</p><span class="text-link">Ler guia completo ${icon('arrow')}</span></button>`).join('')}</div>`;
   if (state.page === 'profile') return profileContent(state.user?.name || 'Visitante');
   return `<div class="composer"><span>${avatar(state.user?.name || 'Você')}</span><button data-action="new">Qual é o desafio do seu hardware hoje?</button><button class="icon-button" data-action="new" aria-label="Criar publicação com imagem">${icon('image')}</button></div><div class="feed-toolbar"><div class="feed-tabs" role="group" aria-label="Status das publicações">${[['all', 'Todas'], ['open', 'Em aberto'], ['resolved', 'Resolvidas'], ['unanswered', 'Sem resposta']].map(([key, label]) => `<button class="${state.status === key ? 'active' : ''}" data-status="${key}" aria-pressed="${state.status === key}">${label}</button>`).join('')}</div><label class="sort-control"><span class="sr-only">Ordenar publicações</span><select id="sort"><option value="recent" ${state.sort === 'recent' ? 'selected' : ''}>Mais recentes</option><option value="popular" ${state.sort === 'popular' ? 'selected' : ''}>Mais votadas</option></select></label></div><div class="filter-row"><label class="search-field">${icon('search')}<input id="search" type="search" placeholder="Buscar dúvidas, peças ou soluções..." aria-label="Buscar publicações" value="${escape(state.query)}"></label><label class="category-select"><span class="sr-only">Filtrar por categoria</span><select id="category">${categories.map(([name]) => `<option ${state.category === name ? 'selected' : ''}>${name}</option>`).join('')}</select></label></div><div id="posts" aria-live="polite">${postsContent()}</div>`;
+}
+function activeFiltersBar() {
+  const statusLabels = { open: 'Em aberto', resolved: 'Resolvidas', unanswered: 'Sem resposta' };
+  const chips = [];
+  if (state.category !== categories[0][0]) chips.push(`<button class="filter-chip" data-clear-filter="category">Categoria: ${escape(state.category)} ${icon('close')}</button>`);
+  if (state.status !== 'all') chips.push(`<button class="filter-chip" data-clear-filter="status">Status: ${statusLabels[state.status] || state.status} ${icon('close')}</button>`);
+  if (state.sort !== 'recent') chips.push(`<button class="filter-chip" data-clear-filter="sort">Ordem: Mais votadas ${icon('close')}</button>`);
+  if (state.query.trim()) chips.push(`<button class="filter-chip" data-clear-filter="query">Busca: "${escape(state.query.trim())}" ${icon('close')}</button>`);
+  if (!chips.length) return '';
+  return `<div class="active-filters" aria-label="Filtros ativos">${chips.join('')}<button class="filter-clear-all" data-action="clear">Limpar tudo</button></div>`;
 }
 function postsContent() {
   if ((state.page === 'mine' || state.page === 'saved') && !state.user) {
@@ -213,9 +231,15 @@ function postsContent() {
   const loadMore = !trimmed && remaining > 0
     ? `<div class="load-more-wrap"><button class="button secondary" data-action="load-more" ${state.loadingMore ? 'disabled' : ''}>${state.loadingMore ? 'Carregando...' : `Carregar mais (${remaining.toLocaleString('pt-BR')} restantes)`}</button></div>`
     : '';
-  return `<div class="results-heading"><span>${state.category === categories[0][0] ? 'Conversas que conectam' : escape(state.category)}</span><span>${countLabel}</span></div>${posts.length ? posts.map(postCard).join('') + loadMore : `<div class="empty-state">${icon('search')}<h2>${state.page === 'saved' ? 'Seu próximo aprendizado fica aqui' : 'Nenhuma publicação por aqui'}</h2><p>${state.page === 'saved' ? 'Toque no marcador de uma publicação para guardá-la.' : 'Experimente outros filtros ou comece uma nova conversa.'}</p><button class="button secondary" data-action="${state.page === 'saved' ? 'feed' : 'clear'}">${state.page === 'saved' ? 'Explorar a comunidade' : 'Limpar filtros'}</button></div>`}`;
+  return `${activeFiltersBar()}<div class="results-heading"><span>${state.category === categories[0][0] ? 'Conversas que conectam' : escape(state.category)}</span><span>${countLabel}</span></div>${posts.length ? posts.map(postCard).join('') + loadMore : `<div class="empty-state">${icon('search')}<h2>${state.page === 'saved' ? 'Seu próximo aprendizado fica aqui' : 'Nenhuma publicação por aqui'}</h2><p>${state.page === 'saved' ? 'Toque no marcador de uma publicação para guardá-la.' : 'Experimente outros filtros ou comece uma nova conversa.'}</p><button class="button secondary" data-action="${state.page === 'saved' ? 'feed' : 'clear'}">${state.page === 'saved' ? 'Explorar a comunidade' : 'Limpar filtros'}</button></div>`}`;
 }
-function rightRail() { return `<aside class="right-rail" aria-label="Destaques da comunidade"><section class="rail-card community-card"><div class="rail-heading"><h2>${icon('users')} Nosso circuito</h2><span class="live-pill"><i></i> Online</span></div><p>Gente que compartilha. Hardware que evolui.</p><div class="community-stats"><div><strong>${(state.stats?.posts ?? state.posts.length).toLocaleString('pt-BR')}</strong><span>publicações</span></div><div><strong>${(state.stats?.resolved ?? state.posts.filter(p => p.status === 'resolved').length).toLocaleString('pt-BR')}</strong><span>resolvidas</span></div><div><strong>${state.stats?.members ?? state.members.length}</strong><span>membros</span></div></div><div class="community-note"><span class="online-dot"></span> Explore as conversas da comunidade</div></section><section class="rail-card"><div class="rail-heading"><h2>${icon('bolt')} Em alta por aqui</h2></div><div class="trending">${[['01', 'Montando meu primeiro PC', 'Processadores'], ['02', 'De olho nas temperaturas', 'Placa de vídeo'], ['03', 'Mais velocidade, menos espera', 'Armazenamento']].map(([n, title, category]) => `<button data-category="${category}"><span>${n}</span><div><strong>${title}</strong><small>${category}</small></div>${icon('arrow')}</button>`).join('')}</div></section><section class="rail-card"><div class="rail-heading"><h2>${icon('trophy')} Quem faz a diferença</h2><span class="tiny-label">DESTAQUES</span></div>${state.members.slice(0, 3).map((m, i) => `<button class="leader-row" data-author="${escape(m.name)}"><span class="rank">${i + 1}</span>${avatar(m.name, m.color)}<span><strong>${escape(m.name)}</strong><small>${m.stats.reputation.toLocaleString('pt-BR')} pontos</small></span>${i === 0 ? '<span class="gold">' + icon('trophy') + '</span>' : ''}</button>`).join('')}<button class="rail-link" data-page="members">Conheça a comunidade ${icon('arrow')}</button></section><section class="tip-card"><div class="tip-art">${icon('fan')}<span>DICA DO CIRCUITO</span></div><div class="tip-content"><h2>Seu setup está<br>respirando bem?</h2><p>Pequenos ajustes no airflow fazem uma grande diferença.</p><button data-article="0">Confira o guia ${icon('arrow')}</button></div></section><div class="rail-bottom">Um espaço para aprender e ajudar.<br><span>Respeito é parte do nosso circuito.</span></div></aside>`; }
+function rightRail() {
+  const totalCount = state.stats?.posts ?? state.posts.length;
+  const resolvedCount = state.stats?.resolved ?? state.posts.filter(p => p.status === 'resolved').length;
+  const openCount = Math.max(0, totalCount - resolvedCount);
+  const resolutionRate = totalCount > 0 ? Math.round((resolvedCount / totalCount) * 100) : 0;
+  return `<aside class="right-rail" aria-label="Destaques da comunidade"><section class="rail-card community-card"><div class="rail-heading"><h2>${icon('users')} Nosso circuito</h2><span class="live-pill"><i></i> Online</span></div><p>Gente que compartilha. Hardware que evolui.</p><div class="community-stats"><div><strong>${totalCount.toLocaleString('pt-BR')}</strong><span>publicações</span></div><div><strong>${resolvedCount.toLocaleString('pt-BR')}</strong><span>resolvidas</span></div><div><strong>${state.stats?.members ?? state.members.length}</strong><span>membros</span></div></div><div class="resolution-meter"><div class="resolution-meta"><span>Taxa de resolução</span><strong>${resolutionRate}% · ${openCount.toLocaleString('pt-BR')} em aberto</strong></div><div class="resolution-track" role="progressbar" aria-valuenow="${resolutionRate}" aria-valuemin="0" aria-valuemax="100" aria-label="Taxa de resolução da comunidade"><span style="width:${resolutionRate}%"></span></div></div><div class="community-note"><span class="online-dot"></span> Explore as conversas da comunidade</div></section><section class="rail-card"><div class="rail-heading"><h2>${icon('bolt')} Em alta por aqui</h2></div><div class="trending">${[['01', 'Montando meu primeiro PC', 'Processadores'], ['02', 'De olho nas temperaturas', 'Placa de vídeo'], ['03', 'Mais velocidade, menos espera', 'Armazenamento']].map(([n, title, category]) => `<button data-category="${category}"><span>${n}</span><div><strong>${title}</strong><small>${category}</small></div>${icon('arrow')}</button>`).join('')}</div></section><section class="rail-card"><div class="rail-heading"><h2>${icon('trophy')} Quem faz a diferença</h2><span class="tiny-label">DESTAQUES</span></div>${state.members.slice(0, 3).map((m, i) => `<button class="leader-row" data-author="${escape(m.name)}"><span class="rank">${i + 1}</span>${avatar(m.name, m.color)}<span><strong>${escape(m.name)}</strong><small>${m.stats.reputation.toLocaleString('pt-BR')} pontos</small></span>${i === 0 ? '<span class="gold">' + icon('trophy') + '</span>' : ''}</button>`).join('')}<button class="rail-link" data-page="members">Conheça a comunidade ${icon('arrow')}</button></section><section class="tip-card"><div class="tip-art">${icon('fan')}<span>DICA DO CIRCUITO</span></div><div class="tip-content"><h2>Seu setup está<br>respirando bem?</h2><p>Pequenos ajustes no airflow fazem uma grande diferença.</p><button data-article="0">Confira o guia ${icon('arrow')}</button></div></section><div class="rail-bottom">Um espaço para aprender e ajudar.<br><span>Respeito é parte do nosso circuito.</span></div></aside>`;
+}
 function bindFeed() {
   document.querySelector('#search')?.addEventListener('input', e => {
     state.query = e.target.value; state.searchIds = new Set(); state.searchHits = []; state.searchRank = new Map();
@@ -263,23 +287,72 @@ function auth(mode = 'login') {
   };
 }
 function requireUser() { if (state.user) return true; auth(); return false; }
-function newPost() {
-  if (!requireUser()) return;
-  const selectedCategory = state.category !== categories[0][0] ? state.category : categories[1][0];
-  showModal(`<div class="modal-eyebrow">CONHECIMENTO COMEÇA COM UMA PERGUNTA</div><h2 id="modal-title">O que está acontecendo?</h2><p class="muted">Conte os detalhes. A comunidade ajuda a conectar as peças.</p><form class="form-stack" id="post-form"><label>Título da publicação<input name="title" placeholder="Ex.: Meu computador liga, mas não dá vídeo" required minlength="10" maxlength="160"></label><label>Categoria<select name="category">${categories.slice(1).map(([name]) => `<option ${selectedCategory === name ? 'selected' : ''}>${name}</option>`).join('')}</select></label><label for="post-description">Descreva seu problema ou compartilhe uma solução<span class="editor-toolbar"><button type="button" data-format="bold" aria-label="Inserir texto em negrito"><strong>B</strong></button><button type="button" data-format="code" aria-label="Inserir código">&lt;/&gt;</button><span>**negrito** e &#96;código&#96;</span></span><textarea id="post-description" aria-label="Descreva seu problema ou compartilhe uma solução" name="description" rows="6" placeholder="Inclua seu setup, o que aconteceu e o que você já tentou..." required minlength="20" maxlength="10000"></textarea></label><label>Tags <span class="muted">(separadas por vírgula, até 4)</span><input name="tags" placeholder="Ex.: BIOS, RTX 4060, Windows" maxlength="120"></label><label class="upload-label">${icon('image')} Adicionar foto do hardware <small>PNG, JPG, WebP ou GIF · até 2 MB</small><input type="file" name="image" accept="image/png,image/jpeg,image/webp,image/gif"></label><div id="image-preview"></div><p id="form-error" class="form-error" role="alert"></p><div class="form-footer"><span>Visível para toda a comunidade</span><button type="submit" class="button primary">Publicar ${icon('arrow')}</button></div></form>`);
-  let attachment = ''; let reading = false;
+function postFormHtml({ eyebrow, title, submitLabel, initial = {} }) {
+  const selectedCategory = initial.category || (state.category !== categories[0][0] ? state.category : categories[1][0]);
+  return `<div class="modal-eyebrow">${eyebrow}</div><h2 id="modal-title">${title}</h2><p class="muted">Conte os detalhes. A comunidade ajuda a conectar as peças.</p><form class="form-stack" id="post-form"><label>Título da publicação<input name="title" placeholder="Ex.: Meu computador liga, mas não dá vídeo" required minlength="10" maxlength="160" value="${escape(initial.title || '')}"></label><label>Categoria<select name="category">${categories.slice(1).map(([name]) => `<option ${selectedCategory === name ? 'selected' : ''}>${name}</option>`).join('')}</select></label><label for="post-description">Descreva seu problema ou compartilhe uma solução<span class="editor-toolbar"><button type="button" data-format="bold" aria-label="Inserir texto em negrito"><strong>B</strong></button><button type="button" data-format="code" aria-label="Inserir código">&lt;/&gt;</button><span>**negrito** e &#96;código&#96;</span></span><textarea id="post-description" aria-label="Descreva seu problema ou compartilhe uma solução" name="description" rows="6" placeholder="Inclua seu setup, o que aconteceu e o que você já tentou..." required minlength="20" maxlength="10000">${escape(initial.description || '')}</textarea></label><label>Tags <span class="muted">(separadas por vírgula, até 4)</span><input name="tags" placeholder="Ex.: BIOS, RTX 4060, Windows" maxlength="120" value="${escape((initial.tags || []).join(', '))}"></label><label class="upload-label">${icon('image')} Adicionar foto do hardware <small>PNG, JPG, WebP ou GIF · até 2 MB</small><input type="file" name="image" accept="image/png,image/jpeg,image/webp,image/gif"></label><div id="image-preview"></div><p id="form-error" class="form-error" role="alert"></p><div class="form-footer"><span>Visível para toda a comunidade</span><button type="submit" class="button primary">${submitLabel} ${icon('arrow')}</button></div></form>`;
+}
+function bindPostImageInput(initialImage = '') {
+  let attachment = initialImage; let reading = false;
+  const renderPreview = () => {
+    const box = document.querySelector('#image-preview');
+    if (!modal.open || !box) return;
+    box.innerHTML = attachment ? `<img src="${safeImage(attachment)}" alt="Prévia do anexo"><button type="button" id="remove-image">Remover imagem</button>` : '';
+    document.querySelector('#remove-image')?.addEventListener('click', () => { attachment = ''; document.querySelector('[name=image]').value = ''; renderPreview(); });
+  };
+  renderPreview();
   document.querySelector('[name=image]').onchange = async e => {
-    const file = e.target.files[0]; attachment = ''; document.querySelector('#image-preview').innerHTML = ''; document.querySelector('#form-error').textContent = '';
+    const file = e.target.files[0]; attachment = ''; renderPreview(); document.querySelector('#form-error').textContent = '';
     if (!file) return;
     if (!['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(file.type) || file.size > 2 * 1024 * 1024) { e.target.value = ''; document.querySelector('#form-error').textContent = 'Escolha uma imagem PNG, JPG, WebP ou GIF com até 2 MB.'; return; }
     reading = true;
-    try { attachment = await new Promise((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = reject; reader.readAsDataURL(file); }); if (modal.open && document.querySelector('#image-preview')) document.querySelector('#image-preview').innerHTML = `<img src="${safeImage(attachment)}" alt="Prévia do anexo"><button type="button" id="remove-image">Remover imagem</button>`; document.querySelector('#remove-image')?.addEventListener('click', () => { attachment = ''; document.querySelector('[name=image]').value = ''; document.querySelector('#image-preview').innerHTML = ''; }); }
+    try { attachment = await new Promise((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = reject; reader.readAsDataURL(file); }); renderPreview(); }
     catch { document.querySelector('#form-error').textContent = 'Não foi possível ler a imagem. Tente outro arquivo.'; } finally { reading = false; }
   };
-  document.querySelector('#post-form').onsubmit = async e => { e.preventDefault(); if (reading) { document.querySelector('#form-error').textContent = 'Aguarde a imagem terminar de carregar.'; return; } const data = new FormData(e.target); if (data.get('title').trim().length < 10 || data.get('description').trim().length < 20) { document.querySelector('#form-error').textContent = 'Escreva pelo menos 10 caracteres no título e 20 na descrição.'; return; } const submitButton = e.target.querySelector('button[type=submit]'); submitButton.disabled = true; try { const created = await api.createPost({ title: data.get('title').trim(), description: data.get('description').trim(), category: data.get('category'), tags: data.get('tags').split(',').map(t => t.trim()).filter(Boolean).slice(0, 4), image: attachment || null }); const mapped = toPost(created); state.profilePosts.delete(mapped.author); state.page = 'feed'; state.category = categories[0][0]; state.status = 'all'; state.query = ''; state.searchIds = new Set(); state.searchHits = []; state.searchRank = new Map(); modal.close(); render(); await Promise.all([loadFeed(), refreshMembers()]); } catch (error) { document.querySelector('#form-error').textContent = failure(error, 'Não foi possível publicar.'); submitButton.disabled = false; return; } toast('Publicação criada. Vamos conectar soluções!'); };
+  return () => ({ attachment, reading });
+}
+function newPost() {
+  if (!requireUser()) return;
+  showModal(postFormHtml({ eyebrow: 'CONHECIMENTO COMEÇA COM UMA PERGUNTA', title: 'O que está acontecendo?', submitLabel: 'Publicar' }));
+  const getAttachment = bindPostImageInput('');
+  document.querySelector('#post-form').onsubmit = async e => {
+    e.preventDefault(); const { attachment, reading } = getAttachment();
+    if (reading) { document.querySelector('#form-error').textContent = 'Aguarde a imagem terminar de carregar.'; return; }
+    const data = new FormData(e.target);
+    if (data.get('title').trim().length < 10 || data.get('description').trim().length < 20) { document.querySelector('#form-error').textContent = 'Escreva pelo menos 10 caracteres no título e 20 na descrição.'; return; }
+    const submitButton = e.target.querySelector('button[type=submit]'); submitButton.disabled = true;
+    try {
+      const created = await api.createPost({ title: data.get('title').trim(), description: data.get('description').trim(), category: data.get('category'), tags: data.get('tags').split(',').map(t => t.trim()).filter(Boolean).slice(0, 4), image: attachment || null });
+      const mapped = toPost(created);
+      state.profilePosts.delete(mapped.author);
+      state.page = 'feed'; state.category = categories[0][0]; state.status = 'all'; state.query = ''; state.searchIds = new Set(); state.searchHits = []; state.searchRank = new Map();
+      modal.close(); render(); await Promise.all([loadFeed(), refreshMembers()]);
+    } catch (error) { document.querySelector('#form-error').textContent = failure(error, 'Não foi possível publicar.'); submitButton.disabled = false; return; }
+    toast('Publicação criada. Vamos conectar soluções!');
+  };
+}
+function editPostModal(p) {
+  if (!requireUser() || !p || state.user.id !== p.authorId) return;
+  showModal(postFormHtml({ eyebrow: 'ATUALIZAR PUBLICAÇÃO', title: 'Editar publicação', submitLabel: 'Salvar alterações', initial: p }));
+  const getAttachment = bindPostImageInput(p.image || '');
+  document.querySelector('#post-form').onsubmit = async e => {
+    e.preventDefault(); const { attachment, reading } = getAttachment();
+    if (reading) { document.querySelector('#form-error').textContent = 'Aguarde a imagem terminar de carregar.'; return; }
+    const data = new FormData(e.target);
+    if (data.get('title').trim().length < 10 || data.get('description').trim().length < 20) { document.querySelector('#form-error').textContent = 'Escreva pelo menos 10 caracteres no título e 20 na descrição.'; return; }
+    const submitButton = e.target.querySelector('button[type=submit]'); submitButton.disabled = true;
+    try {
+      const updated = toPost(await api.updatePost(p.id, { title: data.get('title').trim(), description: data.get('description').trim(), category: data.get('category'), tags: data.get('tags').split(',').map(t => t.trim()).filter(Boolean).slice(0, 4), image: attachment || null }));
+      Object.assign(p, updated);
+      state.profilePosts.delete(p.author);
+      await refreshMembers();
+      render(); detail(p.id);
+      toast('Publicação atualizada!');
+    } catch (error) { document.querySelector('#form-error').textContent = failure(error, 'Não foi possível atualizar a publicação.'); submitButton.disabled = false; }
+  };
 }
 const byId = id => state.posts.find(p => String(p.id) === String(id)) || state.searchHits.find(p => String(p.id) === String(id));
-async function detail(id) {
+async function detail(id, { preserveEdits = false } = {}) {
+  if (!preserveEdits) { state.editingReplyId = null; state.confirmDeletePostId = null; state.confirmDeleteReplyId = null; }
   let p = byId(id);
   if (!p) {
     showModal(`<div class="modal-eyebrow">CIRCUITO</div><h2 id="modal-title">Carregando conversa...</h2><p class="muted" role="status">Buscando detalhes da publicação.</p>`);
@@ -297,7 +370,18 @@ async function detail(id) {
     viewed.add(p.id);
     api.post(p.id).then(fresh => { p.views = fresh.views; }).catch(() => viewed.delete(p.id));
   }
-  showModal(`<div class="modal-eyebrow">${escape(p.category)} · ${p.status === 'resolved' ? 'RESOLVIDO' : 'EM ABERTO'}</div><h2 id="modal-title">${escape(p.title)}</h2><div class="detail-author">${avatar(p.author, p.color)}<span><strong>${escape(p.author)}</strong><small>${escape(p.time)}</small></span></div><div class="detail-body">${rich(p.description)}</div>${p.image ? `<img class="detail-image" src="${safeImage(p.image)}" alt="Hardware anexado à publicação">` : ''}<div class="answers-heading"><h3>${p.replies.length} ${p.replies.length === 1 ? 'resposta' : 'respostas'}</h3><span>Ajude com respeito e clareza.</span></div>${p.replies.map(r => `<article class="answer ${r.accepted ? 'accepted' : ''}"><div class="answer-author">${avatar(r.author)}<strong>${escape(r.author)}</strong>${r.accepted ? '<span class="accepted-label">' + icon('check') + ' Solução aceita</span>' : ''}</div><p>${rich(r.body)}</p><div class="answer-actions"><button data-reply-vote="${r.id}" data-post-id="${p.id}" data-direction="1" aria-label="Votar positivamente na resposta" aria-pressed="${r.myVote === 1}" class="${r.myVote === 1 ? 'voted' : ''}">${icon('up')} ${r.votes}</button><button data-reply-vote="${r.id}" data-post-id="${p.id}" data-direction="-1" aria-label="Votar negativamente na resposta" aria-pressed="${r.myVote === -1}">${icon('down')}</button>${state.user && state.user.id === p.authorId ? `<button data-accept="${r.id}" data-post-id="${p.id}">${icon('check')}${r.accepted ? 'Desmarcar solução' : 'Aceitar solução'}</button>` : ''}</div></article>`).join('') || '<p class="muted">Esta conversa está esperando a primeira contribuição. Que tal ajudar?</p>'}<form id="reply-form" class="form-stack"><label for="reply-body">Sua contribuição<textarea id="reply-body" name="body" rows="3" placeholder="Compartilhe uma ideia ou os próximos passos do diagnóstico..." required minlength="10" maxlength="5000"></textarea></label><button class="button primary" type="submit">${icon('chat')} Enviar resposta</button></form>`);
+  const isOwner = state.user && state.user.id === p.authorId;
+  const ownerBar = isOwner ? `<div class="owner-actions">${state.confirmDeletePostId === p.id
+    ? `<span class="confirm-label">Excluir esta publicação e todas as respostas?</span><button class="text-action danger" data-confirm-delete-post="${p.id}">Confirmar exclusão</button><button class="text-action" data-cancel-delete-post="${p.id}">Cancelar</button>`
+    : `<button class="text-action" data-edit-post="${p.id}">Editar publicação</button><button class="text-action danger" data-delete-post="${p.id}">Excluir publicação</button>`}</div>` : '';
+  showModal(`<div class="modal-eyebrow">${escape(p.category)} · ${p.status === 'resolved' ? 'RESOLVIDO' : 'EM ABERTO'}${p.edited ? ' · EDITADO' : ''}</div><h2 id="modal-title">${escape(p.title)}</h2><div class="detail-author">${avatar(p.author, p.color)}<span><strong>${escape(p.author)}</strong><small>${escape(p.time)}</small></span>${ownerBar}</div><div class="detail-body">${rich(p.description)}</div>${p.image ? `<img class="detail-image" src="${safeImage(p.image)}" alt="Hardware anexado à publicação">` : ''}<div class="answers-heading"><h3>${p.replies.length} ${p.replies.length === 1 ? 'resposta' : 'respostas'}</h3><span>Ajude com respeito e clareza.</span></div>${p.replies.map(r => {
+    const isReplyOwner = state.user && state.user.id === r.authorId;
+    const isEditing = state.editingReplyId === r.id;
+    const isConfirmingDelete = state.confirmDeleteReplyId === r.id;
+    return `<article class="answer ${r.accepted ? 'accepted' : ''}"><div class="answer-author">${avatar(r.author)}<strong>${escape(r.author)}</strong>${r.accepted ? '<span class="accepted-label">' + icon('check') + ' Solução aceita</span>' : ''}</div>${isEditing
+      ? `<form class="form-stack inline-reply-edit" data-save-reply-form="${r.id}" data-post-id="${p.id}"><textarea name="body" rows="3" required minlength="10" maxlength="5000">${escape(r.body)}</textarea><div class="inline-edit-actions"><button type="button" class="button secondary" data-cancel-edit-reply="${p.id}">Cancelar</button><button type="submit" class="button primary">Salvar resposta</button></div></form>`
+      : `<p>${rich(r.body)}</p>`}<div class="answer-actions"><button data-reply-vote="${r.id}" data-post-id="${p.id}" data-direction="1" aria-label="Votar positivamente na resposta" aria-pressed="${r.myVote === 1}" class="${r.myVote === 1 ? 'voted' : ''}">${icon('up')} ${r.votes}</button><button data-reply-vote="${r.id}" data-post-id="${p.id}" data-direction="-1" aria-label="Votar negativamente na resposta" aria-pressed="${r.myVote === -1}">${icon('down')}</button>${isOwner ? `<button data-accept="${r.id}" data-post-id="${p.id}">${icon('check')}${r.accepted ? 'Desmarcar solução' : 'Aceitar solução'}</button>` : ''}${isReplyOwner && !isEditing ? `<button data-edit-reply="${r.id}" data-post-id="${p.id}">Editar</button>` : ''}${isReplyOwner ? (isConfirmingDelete ? `<button class="danger" data-confirm-delete-reply="${r.id}" data-post-id="${p.id}">Confirmar exclusão</button><button data-cancel-delete-reply="${p.id}">Cancelar</button>` : `<button class="danger" data-delete-reply="${r.id}" data-post-id="${p.id}">Excluir</button>`) : ''}</div></article>`;
+  }).join('') || '<p class="muted">Esta conversa está esperando a primeira contribuição. Que tal ajudar?</p>'}<form id="reply-form" class="form-stack"><label for="reply-body">Sua contribuição<textarea id="reply-body" name="body" rows="3" placeholder="Compartilhe uma ideia ou os próximos passos do diagnóstico..." required minlength="10" maxlength="5000"></textarea></label><button class="button primary" type="submit">${icon('chat')} Enviar resposta</button></form>`);
   document.querySelector('#reply-form').onsubmit = async e => {
     e.preventDefault(); if (!requireUser()) return;
     const body = new FormData(e.target).get('body').trim(); if (body.length < 10) { toast('Escreva uma resposta com pelo menos 10 caracteres.'); return; }
@@ -305,6 +389,23 @@ async function detail(id) {
     try { p.replies.push(toReply(await api.reply(p.id, body))); refreshMembers(); } catch (error) { toast(failure(error, 'Não foi possível enviar a resposta.')); button.disabled = false; return; }
     render(); detail(id); toast('Resposta publicada. Obrigado por contribuir!');
   };
+  const editReplyForm = document.querySelector('[data-save-reply-form]');
+  if (editReplyForm) {
+    editReplyForm.onsubmit = async e => {
+      e.preventDefault();
+      const replyId = Number(editReplyForm.dataset.saveReplyForm);
+      const body = new FormData(editReplyForm).get('body').trim();
+      if (body.length < 10) { toast('Escreva uma resposta com pelo menos 10 caracteres.'); return; }
+      const btn = editReplyForm.querySelector('button[type=submit]'); btn.disabled = true;
+      try {
+        const updated = toReply(await api.updateReply(p.id, replyId, body));
+        const target = p.replies.find(r => r.id === replyId);
+        if (target) Object.assign(target, updated);
+        state.editingReplyId = null;
+        render(); detail(p.id); toast('Resposta atualizada!');
+      } catch (error) { toast(failure(error, 'Não foi possível atualizar a resposta.')); btn.disabled = false; }
+    };
+  }
 }
 function profileContent(name) {
   const member = state.members.find(m => m.name === name);
@@ -356,7 +457,10 @@ function editProfileModal() {
     }
   };
 }
-const refreshMembers = () => Promise.all([api.members(), api.stats()]).then(([members, stats]) => { state.members = members; state.stats = stats; const rail = document.querySelector('.right-rail'); if (rail) rail.outerHTML = rightRail(); }).catch(() => {});
+const refreshMembers = () => Promise.all([api.members(), api.stats(), api.categories().catch(() => [])]).then(([members, stats, cats]) => {
+  state.members = members; state.stats = stats; if (cats.length) setCategoryCounts(cats);
+  const rail = document.querySelector('.right-rail'); if (rail) rail.outerHTML = rightRail();
+}).catch(() => {});
 async function toggleSave(p) {
   const saved = !p.saved; p.saved = saved; render();
   try { await api.bookmark(p.id, saved); toast(saved ? 'Publicação guardada nos seus itens salvos.' : 'Publicação removida dos salvos.'); }
@@ -387,6 +491,45 @@ document.addEventListener('click', e => {
   if (d.vote) { if (!requireUser()) return; castVote(byId(d.vote), { postId: Number(d.vote) }, Number(d.direction)); return; }
   if (d.replyVote) { if (!requireUser()) return; const p = byId(d.postId); castVote(p.replies.find(r => String(r.id) === d.replyVote), { replyId: Number(d.replyVote) }, Number(d.direction), p.id); return; }
   if (d.accept) { const p = byId(d.postId); if (!state.user || state.user.id !== p.authorId) return; acceptReply(p, Number(d.accept)); return; }
+  if (d.editPost) { editPostModal(byId(d.editPost)); return; }
+  if (d.deletePost) { state.confirmDeletePostId = Number(d.deletePost); detail(d.deletePost, { preserveEdits: true }); return; }
+  if (d.cancelDeletePost) { state.confirmDeletePostId = null; detail(d.cancelDeletePost, { preserveEdits: true }); return; }
+  if (d.confirmDeletePost) {
+    const id = Number(d.confirmDeletePost);
+    button.disabled = true;
+    api.deletePost(id).then(async () => {
+      state.posts = state.posts.filter(p => p.id !== id);
+      state.searchHits = state.searchHits.filter(p => p.id !== id);
+      state.totalPosts = Math.max(0, state.totalPosts - 1);
+      state.profilePosts.clear();
+      modal.close(); render(); await Promise.all([loadFeed(), refreshMembers()]);
+      toast('Publicação excluída.');
+    }).catch(error => { button.disabled = false; toast(failure(error, 'Não foi possível excluir a publicação.')); });
+    return;
+  }
+  if (d.editReply) { state.editingReplyId = Number(d.editReply); state.confirmDeleteReplyId = null; detail(d.postId, { preserveEdits: true }); return; }
+  if (d.cancelEditReply) { state.editingReplyId = null; detail(d.cancelEditReply, { preserveEdits: true }); return; }
+  if (d.deleteReply) { state.confirmDeleteReplyId = Number(d.deleteReply); state.editingReplyId = null; detail(d.postId, { preserveEdits: true }); return; }
+  if (d.cancelDeleteReply) { state.confirmDeleteReplyId = null; detail(d.cancelDeleteReply, { preserveEdits: true }); return; }
+  if (d.confirmDeleteReply) {
+    const postId = Number(d.postId), replyId = Number(d.confirmDeleteReply);
+    button.disabled = true;
+    api.deleteReply(postId, replyId).then(async updated => {
+      const p = byId(postId);
+      if (p) Object.assign(p, toPost(updated));
+      state.confirmDeleteReplyId = null;
+      await refreshMembers(); render(); detail(postId);
+      toast('Resposta excluída.');
+    }).catch(error => { button.disabled = false; toast(failure(error, 'Não foi possível excluir a resposta.')); });
+    return;
+  }
+  if (d.clearFilter) {
+    if (d.clearFilter === 'category') state.category = categories[0][0];
+    if (d.clearFilter === 'status') state.status = 'all';
+    if (d.clearFilter === 'sort') state.sort = 'recent';
+    if (d.clearFilter === 'query') { state.query = ''; state.searchIds = new Set(); state.searchHits = []; state.searchRank = new Map(); }
+    render(); loadFeed(); return;
+  }
   if (d.author) { showModal(`<h2 id="modal-title">Perfil da comunidade</h2>${profileContent(d.author)}`); ensureAuthorPosts(d.author, { inModal: true }); return; }
   if (d.article !== undefined) { const a = state.articles[Number(d.article)]; if (!a) return; showModal(`<div class="modal-eyebrow">${escape(a.label)}</div><h2 id="modal-title">${escape(a.title)}</h2><div class="article-hero">${icon(a.icon)}</div><p class="detail-body">${escape(a.body)}</p><p class="muted">Guia introdutório da comunidade Circuito. Consulte sempre a documentação dos seus componentes.</p>`); return; }
   if (d.auth) { auth(d.auth); return; }
@@ -400,7 +543,7 @@ document.addEventListener('click', e => {
     case 'load-more': loadFeed({ append: true }); break;
     case 'logout': (async () => { try { await api.logout(); } catch { /* a sessão local é removida de qualquer forma */ } clearSession(); state.user = null; state.profilePosts.clear(); state.page = 'feed'; modal.close(); await refreshPosts().catch(() => {}); await refreshNotifications(); render(); toast('Você saiu do perfil.'); })(); break;
     case 'retry': bootstrap(); break;
-    case 'clear': state.query = ''; state.searchIds = new Set(); state.searchHits = []; state.searchRank = new Map(); state.status = 'all'; state.category = categories[0][0]; render(); loadFeed(); break;
+    case 'clear': state.query = ''; state.searchIds = new Set(); state.searchHits = []; state.searchRank = new Map(); state.status = 'all'; state.sort = 'recent'; state.category = categories[0][0]; render(); loadFeed(); break;
     case 'feed': state.page = 'feed'; render(); loadFeed(); break;
     case 'notifications': openNotifications(); break;
     case 'about': showModal('<div class="modal-eyebrow">CONECTE. RESOLVA. EVOLUA.</div><h2 id="modal-title">Hardware se aprende em comunidade.</h2><p class="detail-body">O Circuito é um espaço para tirar dúvidas, compartilhar diagnósticos e encontrar soluções com outras pessoas. Seja gentil, explique seus testes e valorize quem ajuda.</p><p class="muted">As publicações, respostas, votos e itens salvos ficam guardados na API da comunidade. O acesso usa apenas nome e e-mail, sem senha: não há autenticação forte nem envio de e-mails, e as notificações aparecem ao abrir o sino ou recarregar.</p>'); break;

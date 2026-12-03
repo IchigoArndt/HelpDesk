@@ -51,6 +51,14 @@ test('converte a publicação da API para o formato da interface', () => {
   assert.equal(post.votes, 5); assert.equal(post.image, ''); assert.equal(post.saved, true); assert.equal(post.myVote, -1);
   assert.deepEqual([post.replies[0].author, post.replies[0].votes, post.replies[0].accepted, post.replies[0].myVote], ['Rui', 2, true, 1]);
   assert.equal(post.replies[0].authorId, 5);
+  assert.equal(post.edited, false);
+  const edited = toPost({
+    id: 8, title: 'T2', description: 'D2', image: null, status: 'open', score: 0, views: 0,
+    createdAt: '2026-11-02T10:00:00.000Z', updatedAt: '2026-11-02T10:05:00.000Z',
+    author: { id: 3, name: 'Ana', role: 'Membro', color: 'rose' }, category: { id: 1, name: 'Redes' },
+    tags: [], saved: false, myVote: 0, replies: []
+  });
+  assert.equal(edited.edited, true);
 });
 test('mergePosts combina resultados sem duplicar IDs e atualiza existentes', () => {
   const base = [{ id: 1, title: 'Antigo' }, { id: 2, title: 'Segundo' }];

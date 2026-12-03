@@ -2336,3 +2336,123 @@ code {
   width: auto;
   margin: 0;
 }
+.category-count {
+  margin-left: auto;
+  font-size: 10px;
+  font-weight: 600;
+  color: #6b7d6b;
+  background: #eff4ec;
+  border-radius: 999px;
+  padding: 2px 7px;
+}
+.category-nav .selected .category-count {
+  background: #dceadf;
+  color: var(--green);
+}
+.resolution-meter {
+  margin: 12px 0 14px;
+  padding: 10px 12px;
+  background: #f5f8f2;
+  border: 1px solid #e5ece0;
+  border-radius: 7px;
+}
+.resolution-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 10px;
+  color: #657563;
+  margin-bottom: 7px;
+}
+.resolution-meta strong {
+  color: var(--green);
+  font-weight: 700;
+}
+.resolution-track {
+  height: 6px;
+  background: #e1e9dc;
+  border-radius: 999px;
+  overflow: hidden;
+}
+.resolution-track span {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #236b53, #659561);
+  border-radius: 999px;
+}
+.active-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 14px;
+}
+.filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--green);
+  background: #eef5e7;
+  border: 1px solid #d5e5c8;
+  border-radius: 999px;
+  padding: 5px 10px;
+}
+.filter-chip .icon {
+  width: 12px;
+  height: 12px;
+}
+.filter-clear-all {
+  font-size: 11px;
+  font-weight: 600;
+  color: #657563;
+  padding: 4px 8px;
+}
+.filter-clear-all:hover {
+  color: var(--green);
+}
+.edited-tag {
+  color: #7c8b78;
+  font-style: italic;
+}
+.owner-actions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.confirm-label {
+  font-size: 11px;
+  color: #8b3f33;
+  font-weight: 600;
+}
+.text-action {
+  font-size: 11px;
+  font-weight: 600;
+  color: #557146;
+  padding: 4px 8px;
+  border-radius: 5px;
+  background: #f3f7ef;
+}
+.text-action:hover {
+  background: #e6efe0;
+}
+.text-action.danger, .answer-actions button.danger {
+  color: #9e3d2f;
+}
+.text-action.danger {
+  background: #fdf0ee;
+}
+.text-action.danger:hover {
+  background: #f9deda;
+}
+.inline-reply-edit {
+  margin: 10px 0;
+}
+.inline-edit-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}

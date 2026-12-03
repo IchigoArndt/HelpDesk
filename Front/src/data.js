@@ -35,9 +35,12 @@ export function toReply(reply) {
   return { id: reply.id, author: reply.author.name, authorId: reply.author.id, color: reply.author.color, body: reply.body, votes: reply.score, accepted: reply.accepted, myVote: reply.myVote, created: Date.parse(reply.createdAt) };
 }
 export function toPost(post) {
+  const createdMs = Date.parse(post.createdAt);
+  const updatedMs = post.updatedAt ? Date.parse(post.updatedAt) : createdMs;
   return {
     id: post.id, authorId: post.author.id, author: post.author.name, role: post.author.role, color: post.author.color,
-    time: relativeTime(post.createdAt), created: Date.parse(post.createdAt), title: post.title, description: post.description,
+    time: relativeTime(post.createdAt), created: createdMs, edited: Number.isFinite(updatedMs) && updatedMs - createdMs > 1000,
+    title: post.title, description: post.description,
     category: post.category.name, tags: post.tags, image: post.image || '', votes: post.score, views: post.views,
     status: post.status, saved: post.saved, myVote: post.myVote, replies: post.replies.map(toReply)
   };
