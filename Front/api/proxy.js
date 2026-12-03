@@ -10,7 +10,7 @@ function normalizeApiUrl(raw) {
 }
 
 const API_URL = normalizeApiUrl(process.env.API_URL);
-const API_ROUTE = /^(health|stats|members(\/(me|login|logout|\d+))?|categories(\/\d+)?|articles(\/\d+)?|posts(\/(search|\d+(\/(replies|accept|bookmark))?))?|votes|notifications(\/read)?)$/;
+const API_ROUTE = /^(health|stats|members(\/(me|login|logout|\d+))?|categories(\/\d+)?|articles(\/\d+)?|posts(\/(search|\d+(\/(replies(\/\d+)?|accept|bookmark))?))?|votes|notifications(\/read)?)$/;
 const API_METHODS = new Set(['GET', 'POST', 'PATCH', 'DELETE']);
 
 export const config = {
@@ -82,6 +82,8 @@ export default async function handler(req, res) {
     });
     res.setHeader('Content-Type', 'application/json');
     res.setHeader('Cache-Control', 'no-store');
+    const totalCount = response.headers.get('x-total-count');
+    if (totalCount !== null) res.setHeader('X-Total-Count', totalCount);
     if (response.status === 204) {
       res.status(204).end();
       return;

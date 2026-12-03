@@ -35,7 +35,7 @@ test("PostgreSQL real em schema exclusivo", { timeout: 240000 }, async (t) => {
   const request = async (route, method = "GET", data, token) => {
     const headers = { "Content-Type": "application/json", ...(token && { Authorization: `Bearer ${token}` }) };
     const r = await fetch(base + route, { method, headers, body: data === undefined ? undefined : JSON.stringify(data) });
-    return { status: r.status, body: r.status === 204 ? null : await r.json() };
+    return { status: r.status, headers: r.headers, body: r.status === 204 ? null : await r.json() };
   };
   const signUp = async (name) => {
     const r = await request("/members", "POST", { name, email: `${name.toLowerCase().replaceAll(" ", ".")}@teste.example`, interests: ["Redes"] });
@@ -53,10 +53,16 @@ test("PostgreSQL real em schema exclusivo", { timeout: 240000 }, async (t) => {
     assert.equal(await prisma.category.count(), 7);
     assert.equal(await prisma.article.count(), 3);
     assert.ok(await prisma.postTerm.count() > 1000);
-    assert.equal((await request("/posts?limit=3")).body.length, 3);
+    const page1 = await request("/posts?limit=3&offset=0");
+    assert.equal(page1.body.length, 3);
+    assert.equal(page1.headers.get("x-total-count"), "1005");
+    const byCategory = await request("/posts?category=Redes&limit=5");
+    assert.ok(byCategory.body.length > 0 && byCategory.body.every((p) => p.category.name === "Redes"));
     assert.equal((await request("/articles")).body.length, 3);
     assert.deepEqual((await request("/stats")).body, { posts: 1005, resolved: 500 + 2, members: 5 });
-    assert.equal((await request("/categories")).body[0].name, "Placa de vídeo");
+    const cats = (await request("/categories")).body;
+    assert.equal(cats[0].name, "Placa de vídeo");
+    assert.ok(cats[0].postCount > 0);
   });
 
   await t.test("cadastro, sessão e privacidade do e-mail", async () => {
@@ -134,6 +140,27 @@ test("PostgreSQL real em schema exclusivo", { timeout: 240000 }, async (t) => {
     const viewed = (await request(`/posts/${post.id}`, "GET", undefined, other.token)).body;
     assert.equal(viewed.replies[0].myVote, 1);
     assert.equal(viewed.replies[0].score, 1);
+
+    assert.equal((await request(`/posts/${post.id}`, "PATCH", { title: "tentativa nao autorizada" }, other.token)).status, 403);
+    const editedPost = await request(`/posts/${post.id}`, "PATCH", { title: "termoexclusivoeditado no setup" }, author.token);
+    assert.equal(editedPost.status, 200);
+    assert.equal((await request("/posts/search?q=termoexclusivoeditado")).body[0].post.id, post.id);
+
+    await request(`/posts/${post.id}/accept`, "POST", { replyId: reply.body.id }, author.token);
+    assert.equal((await request(`/posts/${post.id}/replies/${reply.body.id}`, "PATCH", { body: "solucaoeditadaexclusiva resolveu." }, other.token)).status, 403);
+    const editedReply = await request(`/posts/${post.id}/replies/${reply.body.id}`, "PATCH", { body: "solucaoeditadaexclusiva resolveu." }, helper.token);
+    assert.equal(editedReply.status, 200);
+    assert.equal((await request("/posts/search?q=solucaoeditadaexclusiva")).body[0].post.id, post.id);
+
+    const afterDeleteReply = await request(`/posts/${post.id}/replies/${reply.body.id}`, "DELETE", undefined, helper.token);
+    assert.equal(afterDeleteReply.status, 200);
+    assert.equal(afterDeleteReply.body.status, "open");
+    assert.equal(afterDeleteReply.body.replies.length, 0);
+    assert.equal((await request("/posts/search?q=solucaoeditadaexclusiva")).body.length, 0);
+
+    assert.equal((await request(`/posts/${post.id}`, "DELETE", undefined, other.token)).status, 403);
+    assert.equal((await request(`/posts/${post.id}`, "DELETE", undefined, author.token)).status, 204);
+    assert.equal((await request(`/posts/${post.id}`)).status, 404);
   });
 
   await t.test("itens salvos pertencem a cada membro", async () => {

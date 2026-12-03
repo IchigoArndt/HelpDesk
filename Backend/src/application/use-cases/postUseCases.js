@@ -14,7 +14,7 @@ function offsetOf(value) {
   return offset;
 }
 
-async function listPosts(query = {}, viewer) {
+function parseListParams(query = {}, viewer) {
   const sort = query.sort === undefined ? "recent" : query.sort;
   if (!SORTS.includes(sort)) fail(`sort inválido. Use: ${SORTS.join(", ")}`);
   let savedBy;
@@ -23,15 +23,27 @@ async function listPosts(query = {}, viewer) {
     if (!viewer) throw { status: 401, message: "Entre na comunidade para ver os itens salvos." };
     savedBy = viewer.id;
   }
-  return repo.findAll({
+  const categoryName = query.category !== undefined && query.category !== "" && query.category !== "Todas as categorias"
+    ? requiredText(query.category, "category")
+    : undefined;
+  return {
     status: postFilter(query.status),
     categoryId: query.categoryId === undefined ? undefined : positiveId(query.categoryId, "categoryId"),
+    categoryName,
     authorId: query.authorId === undefined ? undefined : positiveId(query.authorId, "authorId"),
     savedBy, sort,
     limit: pageSize(query.limit, 100, 100),
     offset: offsetOf(query.offset),
     viewerId: viewer?.id,
-  });
+  };
+}
+
+async function listPosts(query = {}, viewer) {
+  return repo.findAll(parseListParams(query, viewer));
+}
+
+async function listPostsWithTotal(query = {}, viewer) {
+  return repo.findAllWithTotal(parseListParams(query, viewer));
 }
 
 async function createPost(data = {}, member) {
@@ -54,11 +66,62 @@ async function getPost(id, viewer) {
   return post;
 }
 
+async function updatePost(id, data = {}, member) {
+  const payload = { id: positiveId(id, "id"), authorId: member.id };
+  let changed = false;
+  if (data.categoryId !== undefined && data.categoryId !== null) {
+    payload.categoryId = positiveId(data.categoryId, "categoryId");
+    changed = true;
+  } else if (data.category !== undefined) {
+    payload.categoryName = requiredText(data.category, "category");
+    changed = true;
+  }
+  if (data.title !== undefined) {
+    payload.title = textBetween(data.title, "title", 10, 160);
+    changed = true;
+  }
+  if (data.description !== undefined) {
+    payload.description = textBetween(data.description, "description", 20, 10000);
+    changed = true;
+  }
+  if (data.tags !== undefined) {
+    payload.tags = validTags(data.tags);
+    changed = true;
+  }
+  if (data.image !== undefined) {
+    payload.image = validImage(data.image);
+    changed = true;
+  }
+  if (!changed) fail("Informe ao menos um campo válido para atualizar.");
+  return repo.update(payload);
+}
+
+async function deletePost(id, member) {
+  return repo.remove({ id: positiveId(id, "id"), authorId: member.id });
+}
+
 async function reply(postId, data = {}, member) {
   return repo.addReply({
     postId: positiveId(postId, "id"),
     author: member,
     body: textBetween(data.body, "body", 10, 5000),
+  });
+}
+
+async function updateReply(postId, replyId, data = {}, member) {
+  return repo.updateReply({
+    postId: positiveId(postId, "id"),
+    replyId: positiveId(replyId, "replyId"),
+    authorId: member.id,
+    body: textBetween(data.body, "body", 10, 5000),
+  });
+}
+
+async function deleteReply(postId, replyId, member) {
+  return repo.removeReply({
+    postId: positiveId(postId, "id"),
+    replyId: positiveId(replyId, "replyId"),
+    authorId: member.id,
   });
 }
 
@@ -92,4 +155,7 @@ async function searchPosts(q, limit, viewer) {
 
 const communityStats = () => repo.communityStats();
 
-module.exports = { listPosts, createPost, getPost, reply, accept, vote, setBookmark, searchPosts, communityStats };
+module.exports = {
+  listPosts, listPostsWithTotal, createPost, getPost, updatePost, deletePost,
+  reply, updateReply, deleteReply, accept, vote, setBookmark, searchPosts, communityStats,
+};

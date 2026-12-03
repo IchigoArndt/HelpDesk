@@ -7,7 +7,7 @@ const root = fileURLToPath(new URL('.', import.meta.url));
 const types = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml' };
 const API_URL = process.env.API_URL || 'http://localhost:3000';
 const MAX_BODY = 3.5 * 1024 * 1024; // JSON com imagem de até 2 MB em base64
-const API_ROUTE = /^(health|stats|members(\/(me|login|logout|\d+))?|categories(\/\d+)?|articles(\/\d+)?|posts(\/(search|\d+(\/(replies|accept|bookmark))?))?|votes|notifications(\/read)?)$/;
+const API_ROUTE = /^(health|stats|members(\/(me|login|logout|\d+))?|categories(\/\d+)?|articles(\/\d+)?|posts(\/(search|\d+(\/(replies(\/\d+)?|accept|bookmark))?))?|votes|notifications(\/read)?)$/;
 const API_METHODS = new Set(['GET', 'POST', 'PATCH', 'DELETE']);
 
 async function readBody(req) {
@@ -34,7 +34,10 @@ async function proxy(req, res, url) {
   const response = await fetch(`${API_URL}/${endpoint}${url.search}`, {
     method: req.method, headers, body: body?.length ? body : undefined, signal: AbortSignal.timeout(10000)
   });
-  res.writeHead(response.status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+  const responseHeaders = { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' };
+  const totalCount = response.headers.get('x-total-count');
+  if (totalCount !== null) responseHeaders['X-Total-Count'] = totalCount;
+  res.writeHead(response.status, responseHeaders);
   res.end(response.status === 204 ? undefined : await response.text());
 }
 
