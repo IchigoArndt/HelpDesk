@@ -1,13 +1,21 @@
-### Como rodar no Fedora
+### Como rodar no Linux (Mint/Ubuntu/Debian ou Fedora)
 
 ```bash
 # Instalar pré-requisitos (apenas uma vez)
+# Linux Mint / Ubuntu / Debian (requer Node.js 22 a 24, ex.: via nvm):
+sudo apt install podman podman-compose
+
+# Fedora:
 sudo dnf install nodejs podman podman-compose
 
-# Clonar/abrir o projeto e rodar o setup
+# Abrir o projeto e rodar o setup (sobe o PostgreSQL e configura o Backend)
 cd Backend
 bash setup.sh
 
-# Depois, para iniciar o servidor
+# Depois, para iniciar o servidor Backend
+npm run dev
+
+# Em outro terminal, para iniciar o Front-end
+cd Front
 npm run dev
 ```
