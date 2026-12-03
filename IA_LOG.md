@@ -100,3 +100,24 @@ Ferramenta: assistente de código Antigravity (sessão de 27/11/2026).
   - Criado [EVOLUCAO.md](EVOLUCAO.md) detalhando o porquê e as circunstâncias de cada melhoria/correção, além de orientações para o fluxo em Git da dupla até 07/12.
   - Atualizados [README.md](README.md) e [VALIDACAO.md](VALIDACAO.md), e adicionados testes em `Front/tests/domain.test.js` e `Backend/tests/integration/postgres.test.js`.
   - Nesta máquina (sem permissão no socket Docker para o usuário local e sem PostgreSQL local), foram validados os testes unitários do Backend, os testes de domínio e checagem de sintaxe do Front e a checagem de sintaxe dos arquivos modificados do Backend; a execução contra PostgreSQL real (`test:integration` e `prisma migrate deploy`) fica pendente para o ambiente com Docker/Postgres ativo.
+
+---
+
+### Etapa de 03/12/2026 (adequação aos 4 áudios do professor: CRUD de posts/respostas, melhorias visuais e pasta `documentos/`)
+
+Ferramenta: assistente de código Antigravity (sessão de 03/12/2026).
+
+#### Pedido recebido
+
+- 4 áudios do professor reforçando a evolução do projeto (algo novo + melhorias e correções visuais e de funcionalidade), commits frequentes por ambos os integrantes, gravação dos prompts (demanda + resposta) dentro da pasta `documentos/` no projeto, merge atualizado na `main` e envio via e-mail institucional somente no dia da entrega.
+
+#### Intervenções realizadas
+
+- **Funcionalidades novas e banco (`Backend`):**
+  - Implementadas rotas `PATCH /posts/:id`, `DELETE /posts/:id`, `PATCH /posts/:id/replies/:replyId` e `DELETE /posts/:id/replies/:replyId` com trava `FOR UPDATE`, validação de autoria (`403`), reindexação TF-IDF transacional, reabertura automática para `OPEN` ao excluir resposta aceita e remoção em cascata via PostgreSQL (`onDelete: Cascade`).
+  - Adicionado `_count.posts` (`postCount`) em `GET /categories` e novos cenários em `Backend/tests/integration/postgres.test.js`.
+- **Melhorias visuais e de interface (`Front`):**
+  - Atualizados `Front/server.js` e `Front/api/proxy.js` para liberar `/posts/:id/replies/:replyId`.
+  - Adicionados edição/exclusão inline de publicações e respostas com confirmação segura, selo `(editado)`, contadores de publicações por categoria na barra lateral, barra de progresso de taxa de resolução no painel lateral e chips removíveis de filtros ativos.
+- **Documentação exigida:**
+  - Criada a pasta [documentos/](documentos/PROMPTS_E_RESPOSTAS.md) com `PROMPTS_E_RESPOSTAS.md` e `EVOLUCAO_FASE2.md`, além da atualização de `EVOLUCAO.md`, `README.md` e `VALIDACAO.md`.

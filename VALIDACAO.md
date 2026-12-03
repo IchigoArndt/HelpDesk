@@ -83,15 +83,15 @@ A trilha demonstrada é A (Prisma), com busca TF-IDF adicional. O acesso é por 
 
 ---
 
-# Validação da Fase 2 — 27/11/2026
+# Validação da Fase 2 — 03/12/2026
 
-Verificações executadas localmente após as melhorias descritas em [EVOLUCAO.md](EVOLUCAO.md) (Node.js 24.14.0 no host):
+Verificações executadas localmente após as melhorias de 27/11 e 03/12 descritas em [EVOLUCAO.md](EVOLUCAO.md) e [documentos/EVOLUCAO_FASE2.md](documentos/EVOLUCAO_FASE2.md) (Node.js 24.14.0 no host):
 
 ## O que foi executado e aprovado neste ambiente
 
 - `Backend`: `npm test` — **4/4 testes unitários aprovados** (tokenização/pesos TF-IDF, validação de entradas, consistência do protótipo e geração determinística de 5.000 registros).
-- `Backend`: `node --check` em todos os arquivos modificados (`postRepository.js`, `memberRepository.js`, `postUseCases.js`, `postController.js`, `cors.js`, `tests/integration/postgres.test.js`) — **sem erros de sintaxe**.
-- `Front`: `npm run check` — verificação de sintaxe dos 5 módulos JS e **8/8 testes unitários aprovados** (incluindo o novo teste de `mergePosts` para resultados de paginação e busca TF-IDF).
+- `Backend`: `node --check` em todos os arquivos modificados (`categoryRepository.js`, `postRepository.js`, `memberRepository.js`, `postUseCases.js`, `postController.js`, `postRoutes.js`, `cors.js`, `tests/integration/postgres.test.js`) — **sem erros de sintaxe**.
+- `Front`: `npm run check` — verificação de sintaxe dos 5 módulos JS (`server.js`, `app.js`, `data.js`, `api.js`, `registration.js`) e **8/8 testes unitários aprovados** (incluindo `mergePosts` e detecção de publicação editada `edited` em `toPost`).
 
 ## O que ficou pendente de execução com PostgreSQL ativo
 
@@ -99,7 +99,7 @@ Nesta estação de trabalho o usuário local não possui acesso ao socket `/var/
 
 - `docker compose up --build -d --wait --wait-timeout 240` (aplicação da nova migração `20261127000000_query_performance_indexes`)
 - `npm run prisma:validate` (depende das dependências instaladas no container ou `npm ci` local)
-- `TEST_DATABASE_URL=... npm run test:integration` (incluindo as novas asserções de `X-Total-Count` e filtro `?category=Redes`)
+- `TEST_DATABASE_URL=... npm run test:integration` (incluindo `X-Total-Count`, `?category=Redes`, `postCount` em `/categories` e CRUD de edição/exclusão de posts e respostas)
 - `npm run demo` (nova medição local de tempos da busca TF-IDF agregada diretamente no PostgreSQL)
 
 Esses comandos devem ser executados no ambiente com Docker/PostgreSQL ativo antes do merge final para a `main`.

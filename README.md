@@ -6,7 +6,7 @@ O backend (`Backend/`) é a API Node.js + Prisma; o front-end **Circuito** (`Fro
 
 Para publicar (API + Postgres no Railway, front no Vercel), veja [DEPLOY.md](DEPLOY.md).
 
-O histórico de melhorias e correções da Fase 2 (motivos, circunstâncias e impacto nas consultas e na interface) está documentado em [EVOLUCAO.md](EVOLUCAO.md).
+O histórico de melhorias e correções da Fase 2 (motivos, circunstâncias e impacto nas consultas e na interface) está documentado em [EVOLUCAO.md](EVOLUCAO.md) e na pasta [documentos/](documentos/PROMPTS_E_RESPOSTAS.md).
 
 ## Executar tudo
 
@@ -151,13 +151,15 @@ Rotas marcadas com **sessão** exigem `Authorization: Bearer <token>`; as demais
 | GET, PATCH | `/members/me` | **sessão**; PATCH aceita `name, level, interests` |
 | POST | `/members/logout` | **sessão**; encerra o token atual |
 | GET | `/members`, `/members/:id` | Membros com estatísticas e reputação (sem e-mail) |
-| GET | `/categories`, `/categories/:id` | Categorias |
+| GET | `/categories`, `/categories/:id` | Categorias com `postCount` (total de publicações) |
 | GET | `/articles`, `/articles/:id` | Guias da base de conhecimento |
 | GET | `/posts` | Filtros `status` (`open`, `resolved`, `unanswered`), `category` (nome) ou `categoryId`, `authorId`, `saved=me` (sessão), `sort` (`recent`, `popular`), `limit` até 100, `offset`; devolve cabeçalho `X-Total-Count` |
 | GET | `/posts/search` | `q` e `limit` opcional entre 1 e 100; ranking TF-IDF |
 | POST | `/posts` | **sessão**; `title` (10–160), `description` (20–10000), `category` (nome) ou `categoryId`, `tags` (até 4), `image` (data URL até 2 MB) |
 | GET | `/posts/:id` | Detalhes com respostas; incrementa visualizações |
+| PATCH, DELETE | `/posts/:id` | **sessão**, só o autor; edita campos com reindexação TF-IDF ou exclui em cascata |
 | POST | `/posts/:id/replies` | **sessão**; `body` (10–5000) |
+| PATCH, DELETE | `/posts/:id/replies/:replyId` | **sessão**, só o autor; edita resposta (reindexa se aceita) ou exclui (reabre o post se era a solução aceita) |
 | POST | `/posts/:id/accept` | **sessão**, só o autor; `replyId` — alterna a solução aceita |
 | POST, DELETE | `/posts/:id/bookmark` | **sessão**; salva ou remove dos salvos |
 | POST | `/votes` | **sessão**; `postId` ou `replyId` (exatamente um) e `direction` (1 ou -1) |
