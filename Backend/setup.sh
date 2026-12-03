@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =============================================================================
-# setup.sh — Configuração inicial do HelpDesk no Fedora (Podman)
+# setup.sh — Configuração inicial do HelpDesk no Linux (Podman + Node no host)
 # =============================================================================
 # Uso: bash setup.sh
 # =============================================================================
@@ -21,9 +21,9 @@ error()   { echo -e "${RED}[ERRO]${NC} $*"; exit 1; }
 # ─────────────────────────────────────────────
 info "Verificando dependências..."
 
-command -v node    >/dev/null 2>&1 || error "Node.js não encontrado. Instale: sudo dnf install nodejs"
+command -v node    >/dev/null 2>&1 || error "Node.js não encontrado. Instale Node.js 22–24 (ex.: nvm ou gerenciador de pacotes)."
 command -v npm     >/dev/null 2>&1 || error "npm não encontrado."
-command -v podman  >/dev/null 2>&1 || error "Podman não encontrado. Instale: sudo dnf install podman podman-compose"
+command -v podman  >/dev/null 2>&1 || error "Podman não encontrado. Instale: sudo apt install podman podman-compose (Mint/Ubuntu/Debian) ou sudo dnf install podman podman-compose (Fedora)."
 
 NODE_VER=$(node -e "process.stdout.write(process.versions.node)")
 MAJOR=${NODE_VER%%.*}
@@ -33,7 +33,7 @@ fi
 
 if ! command -v podman-compose >/dev/null 2>&1; then
   warn "podman-compose não encontrado. Instalando via pip..."
-  pip install --user podman-compose || error "Falha ao instalar podman-compose. Tente: sudo dnf install podman-compose"
+  pip install --user podman-compose || error "Falha ao instalar podman-compose. Tente: sudo apt install podman-compose (Mint/Ubuntu) ou sudo dnf install podman-compose (Fedora)."
 fi
 
 info "Dependências OK (Node.js $NODE_VER, Podman $(podman --version | head -1))"
@@ -61,7 +61,7 @@ systemctl --user enable --now podman.socket 2>/dev/null || warn "Não foi possí
 # 4. Subir PostgreSQL
 # ─────────────────────────────────────────────
 info "Subindo PostgreSQL com podman-compose..."
-podman-compose up -d
+podman-compose up -d postgres
 
 info "Aguardando o banco ficar pronto..."
 for i in $(seq 1 20); do
