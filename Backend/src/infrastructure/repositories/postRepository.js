@@ -107,6 +107,41 @@ async function findById(id, viewerId) {
   return post && postView(post);
 }
 
+async function update({ id, authorId, categoryId, categoryName, title, description, image, tags }) {
+  return prisma.$transaction(async (tx) => {
+    if (!await lock(tx, "Post", id)) throw notFound("Publicação");
+    const existing = await tx.post.findUnique({ where: { id }, select: { id: true, authorId: true } });
+    if (existing.authorId !== authorId) throw { status: 403, message: "Somente o autor pode editar esta publicação." };
+    const data = {};
+    if (categoryId !== undefined || categoryName !== undefined) {
+      const category = categoryId
+        ? await tx.category.findUnique({ where: { id: categoryId } })
+        : await tx.category.findUnique({ where: { name: categoryName } });
+      if (!category) throw notFound("Categoria");
+      data.categoryId = category.id;
+    }
+    if (title !== undefined) data.title = title;
+    if (description !== undefined) data.description = description;
+    if (image !== undefined) data.image = image;
+    if (tags !== undefined) {
+      await tx.postTag.deleteMany({ where: { postId: id } });
+      data.tags = { create: tags.map((name) => ({ tag: { connectOrCreate: { where: { name }, create: { name } } } })) };
+    }
+    await tx.post.update({ where: { id }, data });
+    await reindexPostById(tx, id);
+    return findView(tx, id, authorId);
+  });
+}
+
+async function remove({ id, authorId }) {
+  return prisma.$transaction(async (tx) => {
+    if (!await lock(tx, "Post", id)) throw notFound("Publicação");
+    const existing = await tx.post.findUnique({ where: { id }, select: { id: true, authorId: true } });
+    if (existing.authorId !== authorId) throw { status: 403, message: "Somente o autor pode excluir esta publicação." };
+    await tx.post.delete({ where: { id } });
+  });
+}
+
 async function addReply({ postId, author, body }) {
   return prisma.$transaction(async (tx) => {
     const post = await tx.post.findUnique({ where: { id: postId }, select: { id: true, title: true, authorId: true } });
@@ -121,6 +156,37 @@ async function addReply({ postId, author, body }) {
       });
     }
     return replyView(reply);
+  });
+}
+
+async function updateReply({ postId, replyId, authorId, body }) {
+  return prisma.$transaction(async (tx) => {
+    if (!await lock(tx, "Reply", replyId)) throw notFound("Resposta");
+    const existing = await tx.reply.findFirst({ where: { id: replyId, postId } });
+    if (!existing) throw notFound("Resposta");
+    if (existing.authorId !== authorId) throw { status: 403, message: "Somente o autor pode editar esta resposta." };
+    const updated = await tx.reply.update({
+      where: { id: replyId },
+      data: { body },
+      include: { author: AUTHOR, votes: { where: { memberId: authorId } } },
+    });
+    if (existing.accepted) await reindexPostById(tx, postId);
+    return replyView(updated);
+  });
+}
+
+async function removeReply({ postId, replyId, authorId }) {
+  return prisma.$transaction(async (tx) => {
+    if (!await lock(tx, "Post", postId)) throw notFound("Publicação");
+    const existing = await tx.reply.findFirst({ where: { id: replyId, postId } });
+    if (!existing) throw notFound("Resposta");
+    if (existing.authorId !== authorId) throw { status: 403, message: "Somente o autor pode excluir esta resposta." };
+    await tx.reply.delete({ where: { id: replyId } });
+    if (existing.accepted) {
+      await tx.post.update({ where: { id: postId }, data: { status: "OPEN" } });
+      await reindexPostById(tx, postId);
+    }
+    return findView(tx, postId, authorId);
   });
 }
 
@@ -237,4 +303,7 @@ async function communityStats() {
   return { posts, resolved, members };
 }
 
-module.exports = { findAll, findAllWithTotal, create, findById, addReply, toggleAccepted, vote, setBookmark, search, communityStats };
+module.exports = {
+  findAll, findAllWithTotal, create, findById, update, remove,
+  addReply, updateReply, removeReply, toggleAccepted, vote, setBookmark, search, communityStats,
+};

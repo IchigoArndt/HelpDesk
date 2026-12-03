@@ -60,7 +60,9 @@ test("PostgreSQL real em schema exclusivo", { timeout: 240000 }, async (t) => {
     assert.ok(byCategory.body.length > 0 && byCategory.body.every((p) => p.category.name === "Redes"));
     assert.equal((await request("/articles")).body.length, 3);
     assert.deepEqual((await request("/stats")).body, { posts: 1005, resolved: 500 + 2, members: 5 });
-    assert.equal((await request("/categories")).body[0].name, "Placa de vídeo");
+    const cats = (await request("/categories")).body;
+    assert.equal(cats[0].name, "Placa de vídeo");
+    assert.ok(cats[0].postCount > 0);
   });
 
   await t.test("cadastro, sessão e privacidade do e-mail", async () => {
@@ -138,6 +140,27 @@ test("PostgreSQL real em schema exclusivo", { timeout: 240000 }, async (t) => {
     const viewed = (await request(`/posts/${post.id}`, "GET", undefined, other.token)).body;
     assert.equal(viewed.replies[0].myVote, 1);
     assert.equal(viewed.replies[0].score, 1);
+
+    assert.equal((await request(`/posts/${post.id}`, "PATCH", { title: "tentativa nao autorizada" }, other.token)).status, 403);
+    const editedPost = await request(`/posts/${post.id}`, "PATCH", { title: "termoexclusivoeditado no setup" }, author.token);
+    assert.equal(editedPost.status, 200);
+    assert.equal((await request("/posts/search?q=termoexclusivoeditado")).body[0].post.id, post.id);
+
+    await request(`/posts/${post.id}/accept`, "POST", { replyId: reply.body.id }, author.token);
+    assert.equal((await request(`/posts/${post.id}/replies/${reply.body.id}`, "PATCH", { body: "solucaoeditadaexclusiva resolveu." }, other.token)).status, 403);
+    const editedReply = await request(`/posts/${post.id}/replies/${reply.body.id}`, "PATCH", { body: "solucaoeditadaexclusiva resolveu." }, helper.token);
+    assert.equal(editedReply.status, 200);
+    assert.equal((await request("/posts/search?q=solucaoeditadaexclusiva")).body[0].post.id, post.id);
+
+    const afterDeleteReply = await request(`/posts/${post.id}/replies/${reply.body.id}`, "DELETE", undefined, helper.token);
+    assert.equal(afterDeleteReply.status, 200);
+    assert.equal(afterDeleteReply.body.status, "open");
+    assert.equal(afterDeleteReply.body.replies.length, 0);
+    assert.equal((await request("/posts/search?q=solucaoeditadaexclusiva")).body.length, 0);
+
+    assert.equal((await request(`/posts/${post.id}`, "DELETE", undefined, other.token)).status, 403);
+    assert.equal((await request(`/posts/${post.id}`, "DELETE", undefined, author.token)).status, 204);
+    assert.equal((await request(`/posts/${post.id}`)).status, 404);
   });
 
   await t.test("itens salvos pertencem a cada membro", async () => {

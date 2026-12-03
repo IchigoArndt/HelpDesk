@@ -10,7 +10,7 @@ function normalizeApiUrl(raw) {
 }
 
 const API_URL = normalizeApiUrl(process.env.API_URL);
-const API_ROUTE = /^(health|stats|members(\/(me|login|logout|\d+))?|categories(\/\d+)?|articles(\/\d+)?|posts(\/(search|\d+(\/(replies|accept|bookmark))?))?|votes|notifications(\/read)?)$/;
+const API_ROUTE = /^(health|stats|members(\/(me|login|logout|\d+))?|categories(\/\d+)?|articles(\/\d+)?|posts(\/(search|\d+(\/(replies(\/\d+)?|accept|bookmark))?))?|votes|notifications(\/read)?)$/;
 const API_METHODS = new Set(['GET', 'POST', 'PATCH', 'DELETE']);
 
 export const config = {
