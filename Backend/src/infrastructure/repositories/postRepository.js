@@ -41,6 +41,15 @@ function postView(post) {
 const notFound = (label) => ({ status: 404, message: `${label} não encontrado.` });
 const excerpt = (text) => (text.length > 60 ? `${text.slice(0, 57)}...` : text);
 
+function tagConnectOrCreate(tags) {
+  return {
+    create: tags.map((name) => {
+      const slug = name.toLowerCase();
+      return { tag: { connectOrCreate: { where: { slug }, create: { name, slug } } } };
+    }),
+  };
+}
+
 // Serializa operações concorrentes sobre a mesma linha (aceite, voto).
 async function lock(tx, table, id) {
   const rows = await tx.$queryRawUnsafe(`SELECT id FROM "${table}" WHERE id = $1 FOR UPDATE`, id);
@@ -92,7 +101,7 @@ async function create({ authorId, categoryId, categoryName, title, description, 
     const post = await tx.post.create({
       data: {
         title, description, image, authorId, categoryId: category.id,
-        tags: { create: tags.map((name) => ({ tag: { connectOrCreate: { where: { name }, create: { name } } } })) },
+        tags: tagConnectOrCreate(tags),
       },
     });
     await reindexPost(tx, { id: post.id, title, description, tags, solution: null });
@@ -112,7 +121,7 @@ async function update({ id, authorId, categoryId, categoryName, title, descripti
     if (!await lock(tx, "Post", id)) throw notFound("Publicação");
     const existing = await tx.post.findUnique({ where: { id }, select: { id: true, authorId: true } });
     if (existing.authorId !== authorId) throw { status: 403, message: "Somente o autor pode editar esta publicação." };
-    const data = {};
+    const data = { updatedAt: new Date() };
     if (categoryId !== undefined || categoryName !== undefined) {
       const category = categoryId
         ? await tx.category.findUnique({ where: { id: categoryId } })
@@ -125,7 +134,7 @@ async function update({ id, authorId, categoryId, categoryName, title, descripti
     if (image !== undefined) data.image = image;
     if (tags !== undefined) {
       await tx.postTag.deleteMany({ where: { postId: id } });
-      data.tags = { create: tags.map((name) => ({ tag: { connectOrCreate: { where: { name }, create: { name } } } })) };
+      data.tags = tagConnectOrCreate(tags);
     }
     await tx.post.update({ where: { id }, data });
     await reindexPostById(tx, id);
@@ -161,7 +170,7 @@ async function addReply({ postId, author, body }) {
 
 async function updateReply({ postId, replyId, authorId, body }) {
   return prisma.$transaction(async (tx) => {
-    if (!await lock(tx, "Reply", replyId)) throw notFound("Resposta");
+    if (!await lock(tx, "Post", postId)) throw notFound("Publicação");
     const existing = await tx.reply.findFirst({ where: { id: replyId, postId } });
     if (!existing) throw notFound("Resposta");
     if (existing.authorId !== authorId) throw { status: 403, message: "Somente o autor pode editar esta resposta." };
@@ -212,6 +221,7 @@ async function toggleAccepted({ postId, replyId, member }) {
 }
 
 async function vote({ memberId, postId, replyId, direction }) {
+  if (direction !== 1 && direction !== -1) throw { status: 400, message: "direction deve ser 1 ou -1." };
   const isPost = postId !== undefined;
   const table = isPost ? "Post" : "Reply";
   const targetId = isPost ? postId : replyId;

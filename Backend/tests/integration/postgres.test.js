@@ -83,7 +83,11 @@ test("PostgreSQL real em schema exclusivo", { timeout: 240000 }, async (t) => {
     assert.ok(list.some((m) => m.name === "Rafael Costa") && !list.some((m) => m.name.startsWith("Membro Seed")));
     assert.equal((await request("/members/logout", "POST", undefined, login.body.token)).status, 204);
     assert.equal((await request("/members/me", "GET", undefined, login.body.token)).status, 401);
-    assert.equal((await request("/notifications", "GET", undefined, ana.token)).body.unread, 1);
+    const expiredLogin = await request("/members/login", "POST", { email: "ana.teste@teste.example" });
+    await prisma.session.updateMany({ where: { memberId: ana.member.id }, data: { expiresAt: new Date(Date.now() - 1000) } });
+    assert.equal((await request("/members/me", "GET", undefined, expiredLogin.body.token)).status, 401);
+    const freshLogin = await request("/members/login", "POST", { email: "ana.teste@teste.example" });
+    assert.equal((await request("/notifications", "GET", undefined, freshLogin.body.token)).body.unread, 1);
   });
 
   await t.test("publicar exige sessão, valida e indexa para a busca", async () => {
@@ -104,6 +108,11 @@ test("PostgreSQL real em schema exclusivo", { timeout: 240000 }, async (t) => {
     assert.equal((await request("/posts/search")).status, 400);
     const detail = (await request(`/posts/${created.body.id}`)).body;
     assert.equal(detail.views, 1);
+    assert.equal(detail.updatedAt, created.body.updatedAt);
+    const sameTagDifferentCase = await request("/posts", "POST", NEW_POST({ title: "outro post com tag minuscula", tags: ["teste"] }), token);
+    assert.equal(sameTagDifferentCase.status, 201);
+    assert.deepEqual(sameTagDifferentCase.body.tags, ["Teste"]);
+    assert.equal(await prisma.tag.count({ where: { slug: "teste" } }), 1);
     assert.equal((await request("/posts/2147483647")).status, 404);
     assert.ok((await request("/posts?status=unanswered&limit=100")).body.some((p) => p.id === created.body.id));
     assert.equal((await request("/posts?status=FECHADO")).status, 400);
@@ -140,10 +149,12 @@ test("PostgreSQL real em schema exclusivo", { timeout: 240000 }, async (t) => {
     const viewed = (await request(`/posts/${post.id}`, "GET", undefined, other.token)).body;
     assert.equal(viewed.replies[0].myVote, 1);
     assert.equal(viewed.replies[0].score, 1);
+    assert.equal(viewed.updatedAt, post.updatedAt);
 
     assert.equal((await request(`/posts/${post.id}`, "PATCH", { title: "tentativa nao autorizada" }, other.token)).status, 403);
     const editedPost = await request(`/posts/${post.id}`, "PATCH", { title: "termoexclusivoeditado no setup" }, author.token);
     assert.equal(editedPost.status, 200);
+    assert.notEqual(editedPost.body.updatedAt, post.updatedAt);
     assert.equal((await request("/posts/search?q=termoexclusivoeditado")).body[0].post.id, post.id);
 
     await request(`/posts/${post.id}/accept`, "POST", { replyId: reply.body.id }, author.token);
