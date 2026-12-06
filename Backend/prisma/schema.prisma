@@ -39,12 +39,14 @@ model Member {
 model Session {
   id        Int      @id @default(autoincrement())
   tokenHash String   @unique
+  expiresAt DateTime
   createdAt DateTime @default(now())
 
   member   Member @relation(fields: [memberId], references: [id], onDelete: Cascade)
   memberId Int
 
   @@index([memberId])
+  @@index([expiresAt])
 }
 
 model Category {
@@ -75,7 +77,7 @@ model Post {
   score       Int        @default(0)
   views       Int        @default(0)
   createdAt   DateTime   @default(now())
-  updatedAt   DateTime   @updatedAt
+  updatedAt   DateTime   @default(now())
 
   author   Member @relation(fields: [authorId], references: [id])
   authorId Int
@@ -120,6 +122,7 @@ model Reply {
 model Tag {
   id   Int    @id @default(autoincrement())
   name String @unique
+  slug String @unique
 
   posts PostTag[]
 }

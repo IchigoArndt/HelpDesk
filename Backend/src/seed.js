@@ -20,7 +20,10 @@ async function seedBase() {
   }
   const tagNames = new Set([...CURATED_POSTS.flatMap((p) => p.tags), ...SCENARIOS.flatMap((s) => s.tags)]);
   const tags = new Map();
-  for (const name of tagNames) tags.set(name, await prisma.tag.upsert({ where: { name }, update: {}, create: { name } }));
+  for (const name of tagNames) {
+    const slug = name.toLowerCase();
+    tags.set(name, await prisma.tag.upsert({ where: { slug }, update: {}, create: { name, slug } }));
+  }
   const curatedMembers = new Map();
   for (const member of MEMBERS) curatedMembers.set(member.name, await upsertMember(member));
   const bulkMembers = [];

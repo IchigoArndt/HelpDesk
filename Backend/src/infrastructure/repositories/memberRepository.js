@@ -5,9 +5,11 @@ const prisma = require("../database/prismaClient");
 const config = require("../../config");
 
 const MAX_SESSIONS_PER_MEMBER = 10;
+const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const ACCEPTED_POINTS = 15;
 
 const hashToken = (token) => createHash("sha256").update(token).digest("hex");
+const normalizeEmail = (email) => email.trim().toLowerCase();
 
 const PUBLIC = { id: true, name: true, role: true, color: true, level: true, interests: true, createdAt: true };
 
@@ -23,8 +25,12 @@ function publicView(member) {
 }
 
 async function startSession(tx, memberId) {
+  const now = new Date();
   const token = randomBytes(32).toString("hex");
-  await tx.session.create({ data: { tokenHash: hashToken(token), memberId } });
+  await tx.session.deleteMany({ where: { memberId, expiresAt: { lte: now } } });
+  await tx.session.create({
+    data: { tokenHash: hashToken(token), memberId, expiresAt: new Date(now.getTime() + SESSION_TTL_MS) },
+  });
   const old = await tx.session.findMany({
     where: { memberId }, orderBy: { id: "desc" }, skip: MAX_SESSIONS_PER_MEMBER, select: { id: true },
   });
@@ -33,9 +39,10 @@ async function startSession(tx, memberId) {
 }
 
 async function create({ name, email, level, interests }) {
+  const normalizedEmail = normalizeEmail(email);
   return prisma.$transaction(async (tx) => {
-    if (await tx.member.findUnique({ where: { email } })) throw { status: 409, message: "E-mail já cadastrado." };
-    const member = await tx.member.create({ data: { name, email, level, interests } });
+    if (await tx.member.findUnique({ where: { email: normalizedEmail } })) throw { status: 409, message: "E-mail já cadastrado." };
+    const member = await tx.member.create({ data: { name, email: normalizedEmail, level, interests } });
     await tx.notification.create({
       data: { memberId: member.id, message: "Bem-vindo ao Circuito! Explore as conversas e compartilhe o que sabe." },
     });
@@ -44,8 +51,9 @@ async function create({ name, email, level, interests }) {
 }
 
 async function login(email) {
+  const normalizedEmail = normalizeEmail(email);
   return prisma.$transaction(async (tx) => {
-    const member = await tx.member.findUnique({ where: { email } });
+    const member = await tx.member.findUnique({ where: { email: normalizedEmail } });
     if (!member) throw { status: 404, message: "Nenhum perfil encontrado para este e-mail. Crie seu perfil." };
     return { member: privateView(member), token: await startSession(tx, member.id) };
   });
@@ -55,7 +63,12 @@ async function findBySessionToken(token) {
   const session = await prisma.session.findUnique({
     where: { tokenHash: hashToken(token) }, include: { member: true },
   });
-  return session ? privateView(session.member) : null;
+  if (!session) return null;
+  if (session.expiresAt <= new Date()) {
+    await prisma.session.deleteMany({ where: { id: session.id } });
+    return null;
+  }
+  return privateView(session.member);
 }
 
 async function logout(token) {
