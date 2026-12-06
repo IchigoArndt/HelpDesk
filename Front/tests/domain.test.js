@@ -59,6 +59,18 @@ test('converte a publicação da API para o formato da interface', () => {
     tags: [], saved: false, myVote: 0, replies: []
   });
   assert.equal(edited.edited, true);
+  assert.equal(edited.hasDetail, true);
+  const listed = toPost({
+    id: 9, title: 'T3', description: 'D3', hasImage: true, status: 'open', score: 1, views: 2,
+    createdAt: '2026-11-02T10:00:00.000Z',
+    author: { id: 3, name: 'Ana', role: 'Membro', color: 'rose' }, category: { id: 1, name: 'Redes' },
+    tags: [], saved: false, myVote: 0, replyCount: 4
+  });
+  assert.equal(listed.hasImage, true);
+  assert.equal(listed.image, '');
+  assert.equal(listed.replyCount, 4);
+  assert.deepEqual(listed.replies, []);
+  assert.equal(listed.hasDetail, false);
 });
 test('mergePosts combina resultados sem duplicar IDs e atualiza existentes', () => {
   const base = [{ id: 1, title: 'Antigo' }, { id: 2, title: 'Segundo' }];
