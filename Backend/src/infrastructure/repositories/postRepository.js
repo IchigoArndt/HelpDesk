@@ -19,6 +19,34 @@ function includeFor(viewerId) {
   };
 }
 
+// Seleção enxuta para listagens/busca: evita carregar replies completas e image (base64).
+function selectForList(viewerId) {
+  const mine = viewerId ? { where: { memberId: viewerId } } : false;
+  return {
+    id: true,
+    title: true,
+    description: true,
+    status: true,
+    score: true,
+    views: true,
+    createdAt: true,
+    updatedAt: true,
+    author: AUTHOR,
+    category: { select: { id: true, name: true } },
+    tags: { select: { tag: { select: { name: true } } }, orderBy: { tagId: "asc" } },
+    _count: { select: { replies: true } },
+    votes: mine ? { ...mine, select: { value: true } } : false,
+    bookmarks: mine ? { ...mine, select: { postId: true } } : false,
+  };
+}
+
+async function findIdsWithImage(posts) {
+  if (!posts.length) return new Set();
+  const ids = posts.map((post) => post.id);
+  const rows = await prisma.$queryRaw`SELECT id FROM "Post" WHERE id = ANY(${ids}) AND "image" IS NOT NULL`;
+  return new Set(rows.map((row) => row.id));
+}
+
 function replyView(reply) {
   return {
     id: reply.id, body: reply.body, accepted: reply.accepted, score: reply.score,
@@ -29,12 +57,27 @@ function replyView(reply) {
 function postView(post) {
   return {
     id: post.id, title: post.title, description: post.description, image: post.image,
+    hasImage: Boolean(post.image),
     status: post.status.toLowerCase(), score: post.score, views: post.views,
     createdAt: post.createdAt, updatedAt: post.updatedAt,
     author: post.author, category: post.category,
     tags: post.tags.map((entry) => entry.tag.name),
     saved: Boolean(post.bookmarks?.length), myVote: post.votes?.[0]?.value ?? 0,
+    replyCount: post.replies.length,
     replies: post.replies.map(replyView),
+  };
+}
+
+function postListView(post, hasImage) {
+  return {
+    id: post.id, title: post.title, description: post.description,
+    hasImage: Boolean(hasImage),
+    status: post.status.toLowerCase(), score: post.score, views: post.views,
+    createdAt: post.createdAt, updatedAt: post.updatedAt,
+    author: post.author, category: post.category,
+    tags: post.tags.map((entry) => entry.tag.name),
+    saved: Boolean(post.bookmarks?.length), myVote: post.votes?.[0]?.value ?? 0,
+    replyCount: post._count?.replies ?? 0,
   };
 }
 
@@ -80,11 +123,12 @@ async function findAllWithTotal({ status, categoryId, categoryName, authorId, sa
     : [{ createdAt: "desc" }, { id: "desc" }];
   const [posts, total] = await Promise.all([
     prisma.post.findMany({
-      where, orderBy, take: limit, skip: offset, include: includeFor(viewerId),
+      where, orderBy, take: limit, skip: offset, select: selectForList(viewerId),
     }),
     prisma.post.count({ where }),
   ]);
-  return { items: posts.map(postView), total };
+  const withImage = await findIdsWithImage(posts);
+  return { items: posts.map((post) => postListView(post, withImage.has(post.id))), total };
 }
 
 async function findAll(filters = {}) {
@@ -293,15 +337,19 @@ async function search(query, limit = 10, viewerId) {
 
   const posts = await prisma.post.findMany({
     where: { id: { in: ranked.map((row) => row.id) } },
-    include: includeFor(viewerId),
+    select: selectForList(viewerId),
   });
+  const withImage = await findIdsWithImage(posts);
   const byId = new Map(posts.map((post) => [post.id, post]));
   return ranked
     .filter((row) => byId.has(row.id))
-    .map((row) => ({
-      score: Math.round(Number(row.score) * 1000) / 1000,
-      post: postView(byId.get(row.id)),
-    }));
+    .map((row) => {
+      const post = byId.get(row.id);
+      return {
+        score: Math.round(Number(row.score) * 1000) / 1000,
+        post: postListView(post, withImage.has(post.id)),
+      };
+    });
 }
 
 async function communityStats() {

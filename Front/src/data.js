@@ -16,7 +16,7 @@ export function filterPosts(posts, { query = '', category = 'Todas as categorias
   const normalize = value => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   const mine = p => userId !== undefined && p.authorId !== undefined ? p.authorId === userId : p.author === user;
   return posts.filter(p => (category === 'Todas as categorias' || p.category === category)
-    && (status === 'all' || (status === 'unanswered' ? p.replies.length === 0 : p.status === status))
+    && (status === 'all' || (status === 'unanswered' ? (p.replyCount ?? p.replies.length) === 0 : p.status === status))
     && (page !== 'saved' || p.saved) && (page !== 'mine' || mine(p))
     && (normalize([p.title, p.description, ...p.tags].join(' ')).includes(normalize(query)) || Boolean(query.trim() && extraIds?.has(p.id))))
     .sort((a, b) => sort === 'popular' ? b.votes - a.votes : b.created - a.created);
@@ -37,12 +37,16 @@ export function toReply(reply) {
 export function toPost(post) {
   const createdMs = Date.parse(post.createdAt);
   const updatedMs = post.updatedAt ? Date.parse(post.updatedAt) : createdMs;
+  const hasDetail = Array.isArray(post.replies);
+  const replies = hasDetail ? post.replies.map(toReply) : [];
+  const replyCount = typeof post.replyCount === 'number' ? post.replyCount : replies.length;
   return {
     id: post.id, authorId: post.author.id, author: post.author.name, role: post.author.role, color: post.author.color,
     time: relativeTime(post.createdAt), created: createdMs, edited: Number.isFinite(updatedMs) && updatedMs - createdMs > 1000,
     title: post.title, description: post.description,
-    category: post.category.name, tags: post.tags, image: post.image || '', votes: post.score, views: post.views,
-    status: post.status, saved: post.saved, myVote: post.myVote, replies: post.replies.map(toReply)
+    category: post.category.name, tags: post.tags, image: post.image || '',
+    hasImage: Boolean(post.hasImage || post.image), votes: post.score, views: post.views,
+    status: post.status, saved: post.saved, myVote: post.myVote, replies, replyCount, hasDetail
   };
 }
 export function setVote(item, direction) {
@@ -60,7 +64,10 @@ export function mergePosts(existing, incoming) {
   }
   for (const post of incoming) {
     if (!byId.has(post.id)) order.push(post.id);
-    byId.set(post.id, post);
+    const prev = byId.get(post.id);
+    byId.set(post.id, prev?.hasDetail && !post.hasDetail
+      ? { ...post, image: prev.image, hasImage: prev.hasImage || post.hasImage, replies: prev.replies, hasDetail: true }
+      : post);
   }
   return order.map(id => byId.get(id));
 }
